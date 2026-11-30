@@ -33,7 +33,7 @@ jobs:
         run: |
           mkdir -p soc2-evidence
           printf '# SOC 2 readiness evidence\n\nRepository: %s\nCommit: %s\nRun: %s\nGenerated: %s\n\n- Control matrix validated\n- Trust Service Criteria present\n- Tracked env/key checks passed\n\nAutomated readiness evidence; not a SOC 2 certification.\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > soc2-evidence/summary.md
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: soc2-evidence-${{ github.sha }}
           path: soc2-evidence/
