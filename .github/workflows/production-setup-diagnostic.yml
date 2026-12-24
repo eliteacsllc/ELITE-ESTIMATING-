@@ -28,7 +28,8 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       ELITE_CLAIMS_WEBHOOK_URL: ${{ secrets.ELITE_CLAIMS_WEBHOOK_URL }}
       ELITE_CLAIMS_WEBHOOK_SECRET: ${{ secrets.ELITE_CLAIMS_WEBHOOK_SECRET }}
-      ELITE_LAUNCH_MANIFEST_JSON: ${{ secrets.ELITE_LAUNCH_MANIFEST_JSON }}
+      ELITE_ESTIMATICS_SERVICE_URL: ${{ secrets.ELITE_ESTIMATICS_SERVICE_URL }}
+      ELITE_ESTIMATICS_SERVICE_TOKEN: ${{ secrets.ELITE_ESTIMATICS_SERVICE_TOKEN }}
       PRODUCTION_URL: ${{ inputs.production_url }}
 
     steps:
@@ -42,12 +43,17 @@ jobs:
       - name: Report production environment secret inventory
         id: inventory
         shell: bash
+        env:
+          ELITE_LAUNCH_MANIFEST_JSON: ${{ secrets.ELITE_LAUNCH_MANIFEST_JSON }}
+          ELITE_BENCHMARK_CERTIFICATION_JSON: ${{ secrets.ELITE_BENCHMARK_CERTIFICATION_JSON }}
+          ELITE_RELEASE_AUTHORIZATION_JSON: ${{ secrets.ELITE_RELEASE_AUTHORIZATION_JSON }}
         run: |
           set -euo pipefail
           required=(
             CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID DATABASE_URL ELITE_AUTH_SECRET
             ELITE_METRICS_TOKEN R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
-            ELITE_CLAIMS_WEBHOOK_URL ELITE_CLAIMS_WEBHOOK_SECRET ELITE_LAUNCH_MANIFEST_JSON
+            ELITE_CLAIMS_WEBHOOK_URL ELITE_CLAIMS_WEBHOOK_SECRET ELITE_ESTIMATICS_SERVICE_URL ELITE_ESTIMATICS_SERVICE_TOKEN
+            ELITE_LAUNCH_MANIFEST_JSON ELITE_BENCHMARK_CERTIFICATION_JSON ELITE_RELEASE_AUTHORIZATION_JSON
           )
           missing=()
           for name in "${required[@]}"; do
@@ -74,6 +80,14 @@ jobs:
           node -e "const u=new URL(process.env.PRODUCTION_URL); if(u.username||u.password||u.search||u.hash) process.exit(1); if(u.pathname!=='/'&&u.pathname!=='') process.exit(1);"
           echo '- Production origin format: ✅ valid clean HTTPS origin' >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Validate Estimatics configuration format without requests
+        if: ${{ steps.inventory.outputs.missing_count == '0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "try { const u=new URL(process.env.ELITE_ESTIMATICS_SERVICE_URL.trim()); if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||!process.env.ELITE_ESTIMATICS_SERVICE_TOKEN.trim()) process.exit(1); } catch { process.exit(1); }" || { echo 'ELITE_ESTIMATICS_SERVICE_URL must use HTTPS without credentials, query or fragment; token must be nonblank' >&2; exit 1; }
+          echo '- Estimatics configuration format: present and valid; connectivity not tested' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Install launch checker
         if: ${{ steps.inventory.outputs.missing_count == '0' }}
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -82,6 +96,9 @@ jobs:
         if: ${{ steps.inventory.outputs.missing_count == '0' }}
         shell: bash
         env:
+          ELITE_LAUNCH_MANIFEST_JSON: ${{ secrets.ELITE_LAUNCH_MANIFEST_JSON }}
+          ELITE_BENCHMARK_CERTIFICATION_JSON: ${{ secrets.ELITE_BENCHMARK_CERTIFICATION_JSON }}
+          ELITE_RELEASE_AUTHORIZATION_JSON: ${{ secrets.ELITE_RELEASE_AUTHORIZATION_JSON }}
           ELITE_REQUIRE_IDEMPOTENCY: '1'
           ELITE_REQUIRE_RATE_LIMIT: '1'
           ELITE_RATE_LIMIT_CAPACITY: '120'
@@ -93,15 +110,19 @@ jobs:
         run: |
           set -euo pipefail
           npm run build
-          printf '%s' "$ELITE_LAUNCH_MANIFEST_JSON" > /tmp/elite-launch-manifest.json
-          if npm run launch:check -- /tmp/elite-launch-manifest.json; then
-            echo '- Launch certification: ✅ GREEN' >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo '- Launch certification: ❌ RED — inspect blockers above' >> "$GITHUB_STEP_SUMMARY"
-            rm -f /tmp/elite-launch-manifest.json
+          umask 077
+          evidence_dir="$(mktemp -d)"
+          trap 'rm -rf "$evidence_dir"' EXIT
+          printf '%s' "$ELITE_LAUNCH_MANIFEST_JSON" > "$evidence_dir/launch.json"
+          printf '%s' "$ELITE_BENCHMARK_CERTIFICATION_JSON" > "$evidence_dir/benchmark.json"
+          printf '%s' "$ELITE_RELEASE_AUTHORIZATION_JSON" > "$evidence_dir/authorization.json"
+          export ELITE_RELEASE_AUTHORIZATION_PATH="$evidence_dir/authorization.json"
+          if ! npm run launch:final:authorized -- "$evidence_dir/launch.json" "$evidence_dir/benchmark.json" > "$evidence_dir/check.log" 2>&1; then
+            echo 'Final launch evidence or exact-head release authorization is incomplete. Review the controlled records privately.' >&2
             exit 1
           fi
-          rm -f /tmp/elite-launch-manifest.json
+          echo 'Final launch evidence and exact-head release authorization verified.'
+          echo '- Final launch evidence and exact-head authorization: validated; live deployment not tested' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Fail when environment secrets are incomplete
         if: ${{ steps.inventory.outputs.missing_count != '0' }}

@@ -43,6 +43,9 @@ const capabilities = ready.capabilities as Record<string, unknown> | undefined;
 assert.ok(capabilities, 'readiness must expose bounded capabilities');
 assert.equal(capabilities.governance, 'available');
 assert.equal(capabilities.idempotency, 'available');
+assert.equal(ready.rateLimitDurable, true, 'production rate limiting must be durable');
+assert.equal(ready.rateLimitHealthy, true, 'production rate limiting must be healthy');
+assert.equal(capabilities.estimaticsConfiguration, 'configured', 'Estimatics configuration must be present; live connectivity is a separate staging check');
 
 const idempotencyKey = `deployment-smoke-${runId}`;
 const createResponse = await fetch(`${base}/v1/estimates`, {

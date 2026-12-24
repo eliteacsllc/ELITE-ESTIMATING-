@@ -191,6 +191,7 @@ function pathParts(url = '/'): string[] { return requestUrl(url).pathname.split(
 async function readiness(): Promise<{
   ready: boolean;
   authConfigured: boolean;
+  estimaticsConfigured: boolean;
   authMode: 'oidc' | 'service_token' | 'unconfigured';
   durableStorage: boolean;
   databaseHealthy: boolean;
@@ -220,6 +221,12 @@ async function readiness(): Promise<{
   const serviceTokenConfigured = Boolean(process.env.ELITE_AUTH_SECRET && process.env.ELITE_AUTH_SECRET.length >= 32);
   const authMode = oidcVerifier ? 'oidc' : serviceTokenConfigured ? 'service_token' : 'unconfigured';
   const authConfigured = authMode !== 'unconfigured';
+  let estimaticsConfigured = false;
+  try {
+    const url = new URL(process.env.ELITE_ESTIMATICS_SERVICE_URL?.trim() || '');
+    estimaticsConfigured = url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash
+      && Boolean(process.env.ELITE_ESTIMATICS_SERVICE_TOKEN?.trim());
+  } catch { /* missing or malformed configuration is not connector readiness */ }
   const durableStorage = Boolean(postgresRepository && postgresSupplements && postgresEvidence && postgresDamageGraphs && postgresImportReceipts && postgresIdempotency && postgresOutbox && postgresEntitlements && postgresDecisions && postgresClaimsHandoff);
   const databaseHealthy = postgresRepository ? await postgresRepository.health().catch(() => false) : allowEphemeral;
   const lifecycleOutbox = Boolean(postgresOutbox) || allowEphemeral;
@@ -243,6 +250,7 @@ async function readiness(): Promise<{
   return {
     ready: authConfigured && databaseHealthy && lifecycleOutbox && evidenceStorage && damageGraphStorage && importReceiptStorage && idempotencyStorage && entitlementStorage && decisionStorage && claimsHandoffStorage && blobReady && rateLimitReady && outboxEvaluation.healthy && (durableStorage || allowEphemeral),
     authConfigured,
+    estimaticsConfigured,
     authMode,
     durableStorage,
     databaseHealthy,
@@ -388,7 +396,10 @@ const server = createServer(async (req, res) => {
       const state = await readiness();
       return send(res, state.ready ? 200 : 503, {
         status: state.ready ? 'ready' : 'not_ready',
+        rateLimitDurable: state.rateLimitDurable,
+        rateLimitHealthy: state.rateLimitHealthy,
         capabilities: {
+          estimaticsConfiguration: state.estimaticsConfigured ? 'configured' : 'unconfigured',
           estimating: state.databaseHealthy ? 'available' : 'degraded',
           evidence: state.evidenceStorage && (!state.blobStorageRequired || state.blobStorageConfigured) ? 'available' : 'degraded',
           governance: state.authConfigured && state.entitlementStorage && state.decisionStorage && (!state.rateLimitRequired || state.rateLimitHealthy) ? 'available' : 'degraded',

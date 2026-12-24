@@ -76,6 +76,10 @@ jobs:
 
       - name: Validate required GitHub production secrets
         shell: bash
+        env:
+          ELITE_LAUNCH_MANIFEST_JSON: ${{ secrets.ELITE_LAUNCH_MANIFEST_JSON }}
+          ELITE_BENCHMARK_CERTIFICATION_JSON: ${{ secrets.ELITE_BENCHMARK_CERTIFICATION_JSON }}
+          ELITE_RELEASE_AUTHORIZATION_JSON: ${{ secrets.ELITE_RELEASE_AUTHORIZATION_JSON }}
         run: |
           set -euo pipefail
           required=(
@@ -83,6 +87,7 @@ jobs:
             ELITE_METRICS_TOKEN R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
             ELITE_CLAIMS_WEBHOOK_URL ELITE_CLAIMS_WEBHOOK_SECRET
             ELITE_ESTIMATICS_SERVICE_URL ELITE_ESTIMATICS_SERVICE_TOKEN
+            ELITE_LAUNCH_MANIFEST_JSON ELITE_BENCHMARK_CERTIFICATION_JSON ELITE_RELEASE_AUTHORIZATION_JSON
           )
           for name in "${required[@]}"; do
             if [ -z "${!name:-}" ]; then
@@ -90,16 +95,12 @@ jobs:
               exit 1
             fi
           done
-          if [ -z "${{ secrets.ELITE_LAUNCH_MANIFEST_JSON }}" ]; then
-            echo 'Missing required production secret: ELITE_LAUNCH_MANIFEST_JSON' >&2
-            exit 1
-          fi
 
       - name: Validate Estimatics endpoint
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$ELITE_ESTIMATICS_SERVICE_URL" == https://* ]] || { echo 'ELITE_ESTIMATICS_SERVICE_URL must use HTTPS' >&2; exit 1; }
+          node -e "try { const u=new URL(process.env.ELITE_ESTIMATICS_SERVICE_URL.trim()); if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||!process.env.ELITE_ESTIMATICS_SERVICE_TOKEN.trim()) process.exit(1); } catch { process.exit(1); }" || { echo 'ELITE_ESTIMATICS_SERVICE_URL must use HTTPS without credentials, query or fragment; token must be nonblank' >&2; exit 1; }
 
       - name: Install and verify application
         run: |
@@ -107,15 +108,26 @@ jobs:
           npm run verify
           npm audit --omit=dev --audit-level=high
 
-      - name: Verify production launch evidence
+      - name: Verify production final launch evidence and exact-head authorization
         shell: bash
         env:
           ELITE_LAUNCH_MANIFEST_JSON: ${{ secrets.ELITE_LAUNCH_MANIFEST_JSON }}
+          ELITE_BENCHMARK_CERTIFICATION_JSON: ${{ secrets.ELITE_BENCHMARK_CERTIFICATION_JSON }}
+          ELITE_RELEASE_AUTHORIZATION_JSON: ${{ secrets.ELITE_RELEASE_AUTHORIZATION_JSON }}
         run: |
           set -euo pipefail
-          printf '%s' "$ELITE_LAUNCH_MANIFEST_JSON" > /tmp/elite-launch-manifest.json
-          npm run launch:check -- /tmp/elite-launch-manifest.json
-          rm -f /tmp/elite-launch-manifest.json
+          umask 077
+          evidence_dir="$(mktemp -d)"
+          trap 'rm -rf "$evidence_dir"' EXIT
+          printf '%s' "$ELITE_LAUNCH_MANIFEST_JSON" > "$evidence_dir/launch.json"
+          printf '%s' "$ELITE_BENCHMARK_CERTIFICATION_JSON" > "$evidence_dir/benchmark.json"
+          printf '%s' "$ELITE_RELEASE_AUTHORIZATION_JSON" > "$evidence_dir/authorization.json"
+          export ELITE_RELEASE_AUTHORIZATION_PATH="$evidence_dir/authorization.json"
+          if ! npm run launch:final:authorized -- "$evidence_dir/launch.json" "$evidence_dir/benchmark.json" > "$evidence_dir/check.log" 2>&1; then
+            echo 'Final launch evidence or exact-head release authorization is incomplete. Review the controlled records privately.' >&2
+            exit 1
+          fi
+          echo 'Final launch evidence and exact-head release authorization verified.'
 
       - name: Typecheck Cloudflare deployment adapter
         working-directory: deploy/cloudflare
@@ -164,7 +176,8 @@ jobs:
             code=$(curl --silent --show-error --output /tmp/elite-ready.json --write-out '%{http_code}' "$base/ready" || true)
             if [ "$code" = '200' ] && grep -q '"status":"ready"' /tmp/elite-ready.json \
               && grep -q '"rateLimitDurable":true' /tmp/elite-ready.json \
-              && grep -q '"rateLimitHealthy":true' /tmp/elite-ready.json; then
+              && grep -q '"rateLimitHealthy":true' /tmp/elite-ready.json \
+              && grep -q '"estimaticsConfiguration":"configured"' /tmp/elite-ready.json; then
               cat /tmp/elite-ready.json
               exit 0
             fi
