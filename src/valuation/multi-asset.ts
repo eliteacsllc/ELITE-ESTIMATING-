@@ -33,13 +33,16 @@ export function assetSearchPolicy(assetClass: ValuationAssetClass): AssetSearchP
 export function normalizeMultiAssetSubject(subject: MultiAssetSubject): SubjectVehicle {
   if (!subject?.assetClass) throw new Error('asset_class_required');
   assetSearchPolicy(subject.assetClass);
+  const make = subject.make ?? subject.manufacturer;
+  const model = subject.model ?? subject.series;
+  const mileage = subject.assetClass === 'heavy_equipment' ? subject.hours : subject.mileage;
   return {
-    year: subject.year,
-    make: subject.make ?? subject.manufacturer,
-    model: subject.model ?? subject.series,
-    trim: subject.trim,
-    mileage: subject.assetClass === 'heavy_equipment' ? subject.hours : subject.mileage,
-    options: subject.options,
-    equipment: subject.equipment,
+    ...(subject.year === undefined ? {} : { year: subject.year }),
+    ...(make === undefined ? {} : { make }),
+    ...(model === undefined ? {} : { model }),
+    ...(subject.trim === undefined ? {} : { trim: subject.trim }),
+    ...(mileage === undefined ? {} : { mileage }),
+    ...(subject.options === undefined ? {} : { options: subject.options }),
+    ...(subject.equipment === undefined ? {} : { equipment: subject.equipment }),
   };
 }

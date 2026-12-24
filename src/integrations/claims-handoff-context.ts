@@ -2,7 +2,7 @@ import { Pool } from 'pg';
 
 export type ClaimsHandoffContext = {
   tenantId:string; inspectionId:string; claimId:string; assignmentId:string; estimateId:string;
-  inspectionType:string; evidenceIds:string[]; findings:Record<string,unknown>; correlationId:string;
+  inspectionType:string; evidenceIds:string[]; findings:Record<string,unknown>|unknown[]; correlationId:string;
   sourceEventId:string; receivedAt:string;
 };
 

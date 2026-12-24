@@ -5,14 +5,14 @@ import { handleEstimateWorkflowHttp } from './http.js';
 const actor={userId:'adjuster@example.com',tenantId:'tenant-a',roles:['adjuster']} as never;
 
 test('routes authenticated valuation request before estimate workflow paths',async()=>{
-  let sent:{status:number;body:any}|null=null;
+  const sent:{status:number;body:any}[]=[];
   const handled=await handleEstimateWorkflowHttp({
     req:{method:'POST'} as never,
     res:{} as never,
     actor,
     parts:['v1','valuations'],
     service:{} as never,
-    send:(_res,status,body)=>{sent={status,body};},
+    send:(_res,status,body)=>{sent.push({status,body});},
     json:async()=>({
       kind:'market_value',
       claimId:'clm_1',
@@ -25,7 +25,25 @@ test('routes authenticated valuation request before estimate workflow paths',asy
     })
   });
   assert.equal(handled,true);
-  assert.equal(sent?.status,200);
-  assert.ok(sent?.body?.result?.indicatedValue>0);
-  assert.equal(sent?.body?.revision?.claimId,'clm_1');
+  assert.equal(sent[0]?.status,200);
+  assert.ok(sent[0]?.body?.result?.indicatedValue>0);
+  assert.equal(sent[0]?.body?.revision?.claimId,'clm_1');
+});
+
+test('omits absent claim and optional provenance without inventing data',async()=>{
+  const sent:{status:number;body:any}[]=[];
+  const handled=await handleEstimateWorkflowHttp({
+    req:{method:'POST'} as never, res:{} as never, actor,
+    parts:['v1','valuations'], service:{} as never,
+    send:(_res,status,body)=>{sent.push({status,body});},
+    json:async()=>({
+      kind:'market_value', subject:{make:'Ford',model:'F-150'},
+      comparables:[{id:'c1',price:40000,make:'Ford',model:'F-150'}]
+    })
+  });
+  assert.equal(handled,true);
+  assert.equal(sent[0]?.status,200);
+  assert.equal(Object.hasOwn(sent[0]?.body.revision,'claimId'),false);
+  assert.equal(Object.hasOwn(sent[0]?.body.report.subject,'vin'),false);
+  assert.equal(Object.hasOwn(sent[0]?.body.report.evidence[0],'sourceUrl'),false);
 });
