@@ -18,3 +18,30 @@ test('evidence capture requires immutable SHA-256 provenance',()=>{
   assert.equal(valid.comparableId,'c1');
   assert.throws(()=>validateComparableEvidenceCapture({...valid,sha256:'bad'}),/capture_sha256_invalid/);
 });
+
+test('provider adapters reject blank credentials after trimming',()=>{
+  const opts={name:'x',baseUrl:'https://provider.example.com',token:' \t '};
+  assert.throws(()=>new CanonicalHttpComparableProvider(opts),/provider_token_required/);
+  assert.throws(()=>new CanonicalHttpEvidenceCaptureProvider(opts),/provider_token_required/);
+});
+
+test('provider adapters keep normalized runtime credentials in their requests',async(t)=>{
+  const opts={name:'x',baseUrl:'https://provider.example.com',token:'  fixture-bearer  '};
+  const comparable=new CanonicalHttpComparableProvider(opts);
+  const capture=new CanonicalHttpEvidenceCaptureProvider(opts);
+  const observed:string[]=[];
+  t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
+    observed.push(new Headers(init?.headers).get('authorization')||'');
+    const url=String(input);
+    if(url.endsWith('/comparables/search'))return Response.json({comparables:[]});
+    assert.ok(url.endsWith('/evidence/capture'));
+    return Response.json({
+      comparableId:'c1', sourceUrl:'https://dealer.example/car',
+      capturedAt:'2026-01-01T00:00:00Z', contentType:'image/png',
+      storageKey:'tenant/claim/c1.png', sha256:'a'.repeat(64)
+    });
+  });
+  await comparable.search({subject:{year:2020},radiusMiles:25});
+  await capture.capture({comparableId:'c1',sourceUrl:'https://dealer.example/car'});
+  assert.deepEqual(observed,['Bearer fixture-bearer','Bearer fixture-bearer']);
+});

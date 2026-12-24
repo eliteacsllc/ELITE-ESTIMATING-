@@ -19,8 +19,9 @@ export class CanonicalHttpComparableProvider implements ComparableProvider{
   constructor(input:{name:string;baseUrl:string;token:string}){
     this.name=input.name.trim()||'canonical-http-comparable-provider';
     this.baseUrl=normalizeBase(input.baseUrl);
-    this.token=input.token.trim();
-    if(!this.token)throw new Error('provider_token_required');
+    const token=input.token.trim();
+    if(!token)throw new Error('provider_token_required');
+    this.token=token;
   }
   async search(request:ComparableSearchRequest):Promise<ComparableSearchResult>{
     const response=await fetch(`${this.baseUrl}/comparables/search`,{method:'POST',headers:{'content-type':'application/json','authorization':`Bearer ${this.token}`},body:JSON.stringify(request)});
@@ -44,8 +45,9 @@ export class CanonicalHttpEvidenceCaptureProvider implements ComparableEvidenceC
   constructor(input:{name:string;baseUrl:string;token:string}){
     this.name=input.name.trim()||'canonical-http-evidence-capture';
     this.baseUrl=normalizeBase(input.baseUrl);
-    this.token=input.token.trim();
-    if(!this.token)throw new Error('provider_token_required');
+    const token=input.token.trim();
+    if(!token)throw new Error('provider_token_required');
+    this.token=token;
   }
   async capture(request:ComparableEvidenceCaptureRequest):Promise<ComparableEvidenceCaptureResult>{
     const response=await fetch(`${this.baseUrl}/evidence/capture`,{method:'POST',headers:{'content-type':'application/json','authorization':`Bearer ${this.token}`},body:JSON.stringify(request)});
